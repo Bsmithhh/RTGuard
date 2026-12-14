@@ -29,7 +29,7 @@ def reachable_calls(func):
         for node in current.walk_preorder():
             if node.kind == CursorKind.CALL_EXPR:
                 reached.append((node, chain))
-                target = node.referenced
+                target = node.referenced.get_definition() if node.referenced else None
                 if target and target.is_definition():
                     todo.append((target, chain + [target.spelling]))
     return reached

@@ -124,3 +124,16 @@ def test_chain_for_direct_call_is_just_the_critical_function():
 def test_demo_chain_explains_helper_warning():
     assert chains("demo/motor_controller.c")[("RT-2", 32)] == [
         "control_loop", "log_status"]
+
+
+# --- functions declared before they are defined ---------------------------
+
+def test_thread_function_declared_before_definition_is_critical():
+    # control_loop is passed to pthread_create before it is defined.
+    assert ("RT-2", 23) in found("bad/prototypes.c")
+
+
+def test_helper_declared_before_definition_is_followed():
+    # log_status is called from control_loop before it is defined.
+    assert chains("bad/prototypes.c")[("RT-2", 29)] == [
+        "control_loop", "log_status"]
