@@ -7,5 +7,5 @@ void *irq_handler(void *arg) {
         InterruptWait(0, NULL);
         InterruptUnmask(0, id);
     }
-    return 0;
+    return NULL;
 }

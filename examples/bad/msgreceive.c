@@ -9,5 +9,5 @@ void *server(void *arg) {
         int rcvid = MsgReceive(chid, buf, sizeof buf, NULL);
         MsgReply(rcvid, 0, NULL, 0);
     }
-    return 0;
+    return NULL;
 }

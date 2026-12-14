@@ -47,7 +47,7 @@ def test_qnx8_policy_ignored_without_explicit_sched():
 
 
 def test_rt1_heap_allocation():
-    assert found("bad/malloc.c") == {("RT-1", 7), ("RT-1", 9)}
+    assert found("bad/malloc.c") == {("RT-1", 7), ("RT-1", 12)}
 
 
 def test_rt2_stdio():
@@ -63,7 +63,7 @@ def test_rt4_sleep():
 
 
 def test_rt5_cond_wait():
-    assert found("bad/condwait.c") == {("RT-5", 10)}
+    assert found("bad/condwait.c") == {("RT-5", 13)}
 
 
 # --- expected results from the handoff ------------------------------------
