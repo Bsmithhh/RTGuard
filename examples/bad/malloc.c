@@ -5,8 +5,11 @@
 void *sampler(void *arg) {
     for (;;) {
         char *frame = malloc(256);
+        if (frame == NULL) {
+            continue;
+        }
         memset(frame, 0, 256);
         free(frame);
     }
-    return 0;
+    return NULL;
 }

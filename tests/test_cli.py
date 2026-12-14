@@ -1,4 +1,5 @@
 """Run `python -m rtguard` as a user would and check output and exit codes."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -8,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def run(*args, cwd=ROOT):
     return subprocess.run([sys.executable, "-m", "rtguard", *args], cwd=cwd,
-                          env={"PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
+                          env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
 
 
 def test_warnings_exit_1_sorted_by_line():
