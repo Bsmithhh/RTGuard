@@ -1,4 +1,6 @@
 """Walk calls reachable from a function, following functions defined in the TU."""
+from collections import deque
+
 from clang.cindex import CursorKind
 
 TIMEOUT_TARGETS = {
@@ -10,21 +12,26 @@ TIMEOUT_TARGETS = {
   }
 
 def reachable_calls(func):
-    """Return the CALL_EXPR cursors reachable from func."""
+    """Return (call, chain) pairs for the CALL_EXPR cursors reachable from func.
+
+    chain is the list of function names from func down to the function that
+    contains the call, e.g. ["control_loop", "wait_a_bit", "log_status"].
+    Functions are visited breadth-first, so chain is a shortest path.
+    """
     reached = []
     visited= set()
-    todo = [func]
+    todo = deque([(func, [func.spelling])])
     while todo:
-        current = todo.pop()
+        current, chain = todo.popleft()
         if current in visited:
             continue
         visited.add(current)
         for node in current.walk_preorder():
             if node.kind == CursorKind.CALL_EXPR:
-                reached.append(node)
+                reached.append((node, chain))
                 target = node.referenced
                 if target and target.is_definition():
-                    todo.append(target)
+                    todo.append((target, chain + [target.spelling]))
     return reached
 
 def find_setup_in_loops(func):

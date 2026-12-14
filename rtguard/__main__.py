@@ -36,8 +36,8 @@ def main(argv=None):
             print(f"clang: {diag}", file=sys.stderr)
         if errs:
             failed = True  # still report what we can, but don't claim it's clean
-        for call, rule in check_tu(tu, rules):
-            warn(call, rule)
+        for call, rule, chain in check_tu(tu, rules):
+            warn(call, rule, chain)
             warned = True
 
     if failed:
