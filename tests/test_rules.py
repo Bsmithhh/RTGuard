@@ -11,7 +11,7 @@ EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 def found(name):
     """Return the set of (rule id, line) pairs RTGuard reports for an example."""
     return {(rule["id"], call.location.line)
-            for call, rule in check_file(str(EXAMPLES / name))}
+            for call, rule, _chain in check_file(str(EXAMPLES / name))}
 
 
 # --- one test per rule ---------------------------------------------------
@@ -100,3 +100,40 @@ def test_demo_finds_every_bug():
 
 def test_demo_fixed_is_clean():
     assert check_file(str(EXAMPLES / "demo/motor_controller_fixed.c")) == []
+
+
+# --- call chains --------------------------------------------------------------
+
+def chains(name):
+    """Return {(rule id, line): chain} for an example."""
+    return {(rule["id"], call.location.line): chain
+            for call, rule, chain in check_file(str(EXAMPLES / name))}
+
+
+def test_chain_through_nested_helpers():
+    assert chains("bad/helpers.c") == {
+        ("RT-2", 5): ["control_loop", "wait_a_bit", "log_status"],
+        ("RT-4", 10): ["control_loop", "wait_a_bit"],
+    }
+
+
+def test_chain_for_direct_call_is_just_the_critical_function():
+    assert chains("bad/msgsend.c") == {("QNX-1", 8): ["client"]}
+
+
+def test_demo_chain_explains_helper_warning():
+    assert chains("demo/motor_controller.c")[("RT-2", 32)] == [
+        "control_loop", "log_status"]
+
+
+# --- functions declared before they are defined ---------------------------
+
+def test_thread_function_declared_before_definition_is_critical():
+    # control_loop is passed to pthread_create before it is defined.
+    assert ("RT-2", 23) in found("bad/prototypes.c")
+
+
+def test_helper_declared_before_definition_is_followed():
+    # log_status is called from control_loop before it is defined.
+    assert chains("bad/prototypes.c")[("RT-2", 29)] == [
+        "control_loop", "log_status"]

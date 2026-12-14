@@ -28,19 +28,26 @@ static void wait_a_bit(void) {
 // rtguard: critical
 void *control_loop(void *arg) {
     wait_a_bit();
-    return 0;
+    return NULL;
 }
 ```
 
 ```
-helpers.c:10:5: warning: [RT-4] sleep suspends the thread, possibly longer than requested
-  fix: wait on a periodic timer (timer_create() with a pulse) instead of sleeping
-helpers.c:5:5: warning: [RT-2] printf does stdio/file I/O, which can block on the resource manager
+$ python -m rtguard examples/bad/helpers.c
+examples/bad/helpers.c:5:5: warning: [RT-2] printf does stdio/file I/O, which can block on the resource manager
+  note: called from control_loop -> wait_a_bit -> log_status
   fix: log with slog2f() or write to a buffer and flush it from a non-critical thread
+examples/bad/helpers.c:10:5: warning: [RT-4] sleep suspends the thread, possibly longer than requested
+  note: called from control_loop -> wait_a_bit
+  fix: wait on a periodic timer (timer_create() with a pulse) instead of sleeping
 ```
 
 Both problems are hidden inside helper functions. RTGuard follows the calls
-from `control_loop` down to them.
+from `control_loop` down to them, and the `note:` line shows the path.
+
+For a larger example, see the motor controller in `examples/demo/`: a
+SCHED_FIFO control loop with seven real-time bugs, and a fixed version that
+RTGuard reports as clean.
 
 ## How it works
 
@@ -54,50 +61,58 @@ from `control_loop` down to them.
 5. **Report** compiler-style warnings that editors and CI can parse
    (`rtguard/report.py`).
 
+`rtguard/check.py` runs these steps for one file, and `rtguard/__main__.py`
+is the command line.
+
 ## Setup
 
-Requires Python 3 and the [QNX SDP 8.0](https://www.qnx.com/products/everywhere/)
-installed at `~/qnx800` (RTGuard reads the headers in
-`~/qnx800/target/qnx/usr/include`).
+Requires Python 3.9 or later and the
+[QNX SDP 8.0](https://www.qnx.com/products/everywhere/) installed at
+`~/qnx800` (RTGuard reads the headers in `~/qnx800/target/qnx/usr/include`).
 
 ```sh
 git clone git@github.com:Bsmithhh/RTGuard.git
 cd RTGuard
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+source .venv/bin/activate
 ```
 
 ## Usage
 
-The command-line entry point (`python -m rtguard <file>`) is in progress.
-Until then, the pipeline can be run from Python:
-
-```python
-from rtguard.parse import parse
-from rtguard.threads import find_critical, find_ignored_policies
-from rtguard.callgraph import (reachable_calls, find_setup_in_loops,
-                               find_disarmed_timeouts, find_protected_calls)
-from rtguard.rules import load, match
-from rtguard.report import warn
-
-tu = parse("examples/bad/timeout.c")
-rules = load("rules.yaml")
-by_id = {rule["id"]: rule for rule in rules}
-
-for call in find_ignored_policies(tu):
-    warn(call, by_id["QNX-8"])
-
-for func in find_critical(tu):
-    for call in find_setup_in_loops(func):
-        warn(call, by_id["QNX-7"])
-    for call in find_disarmed_timeouts(func):
-        warn(call, by_id["QNX-6"])
-    protected = find_protected_calls(func)
-    for call in reachable_calls(func):
-        rule = match(call, rules)
-        if rule and not (rule["id"] in ("QNX-1", "QNX-2", "QNX-3") and call in protected):
-            warn(call, rule)
+```sh
+python -m rtguard <file> [<file> ...]
 ```
+
+Run it from the repository root, or from anywhere with the repository on
+`PYTHONPATH`:
+
+```sh
+PYTHONPATH=/path/to/RTGuard python -m rtguard src/*.c
+```
+
+Each warning is printed as `file:line:column: warning: [RULE] ...`, followed by
+a `fix:` line. Warnings for calls inside helper functions also get a `note:`
+line with the call path from the critical thread. Warnings are sorted by file
+and line.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | No warnings |
+| 1 | At least one warning |
+| 2 | Usage error, or a file could not be parsed (Clang's errors are printed to stderr) |
+
+Exit code 2 means the results are incomplete. For example, a missing header
+produces exit code 2 instead of a misleading clean result. Any non-zero code fails a
+CI step:
+
+```sh
+python -m rtguard src/*.c || exit 1
+```
+
+### Marking critical threads
 
 RTGuard treats a thread as critical when it is started with a real-time
 scheduling policy:
@@ -113,6 +128,15 @@ line directly above it:
 ```c
 // rtguard: critical
 void *control_loop(void *arg) { ... }
+```
+
+### From Python
+
+```python
+from rtguard.check import check_file
+
+for call, rule, chain in check_file("examples/bad/timeout.c"):
+    print(call.location.line, rule["id"], " -> ".join(chain or []))
 ```
 
 ## Rules
@@ -144,11 +168,21 @@ Each rule links to the QNX 8.0 documentation it is based on.
 
 - QNX-6 flags any call between `TimerTimeout()` and the blocking call. Calls
   that make no kernel call, like `strlen()`, and error handling that only
-  runs when `TimerTimeout()` fails, such as `perror()`, are flagged too.
+  runs when `TimerTimeout()` fails, such as `perror()`, are flagged too. So is
+  a function call inside `TimerTimeout()`'s own arguments, which also makes
+  the blocking call after it look unprotected (QNX-1 to 3).
 - QNX-6 and QNX-7, and the `TimerTimeout()` check for QNX-1 to 3, look only
   inside the critical function itself, not inside the helpers it calls.
 - Only calls in the file being scanned are followed; functions defined in
   other files are not.
+- The scheduling policy must be written as `SCHED_FIFO` or `SCHED_RR` in the
+  `pthread_attr_setschedpolicy()` call. A policy held in a variable, or
+  attributes set up inside a helper function, are not tracked. Use
+  `// rtguard: critical` for those threads.
+- C++ files that include standard library headers (`<vector>`, `<cstdio>`)
+  fail to parse, because the QNX C++ headers are not on the include path yet.
+  RTGuard reports the error and exits with code 2. C++ code without those
+  headers works.
 
 ## Adding a rule
 
@@ -163,17 +197,49 @@ by function name:
   doc: https://www.qnx.com/developers/docs/8.0/...
 ```
 
+## Testing
+
+```sh
+.venv/bin/pytest -q
+```
+
+The suite has one test per rule, the expected warnings for every file in
+`examples/bad/`, a check that every file in `examples/good/` and the fixed
+demo produce no warnings, and command-line tests for the exit codes. It is
+skipped if the QNX headers are not installed.
+
+### Building the examples with qcc
+
+Every example is real QNX 8.0 code. This compiles each one with `qcc` for
+aarch64 and prints PASS or FAIL per file:
+
+```sh
+docker/build_examples.sh
+```
+
+`qcc` runs only on Linux x86_64, so on other hosts the script runs itself
+inside the QNX SDP Docker container (default name `qnx-build`; set
+`RTGUARD_CONTAINER` to use another). The repository must be in a directory
+that is mounted into the container, such as your home directory. The script
+exits 0 if every file compiles, 1 if any fails, and 2 if Docker, the
+container or the SDP is missing.
+
 ## Project layout
 
 ```
 rtguard/
+  __main__.py    command line (python -m rtguard)
+  check.py       run every check on one file
   parse.py       libclang setup with QNX flags
   threads.py     find critical thread functions
   callgraph.py   collect calls reachable from a function
   rules.py       load and match rules
   report.py      print warnings
 rules.yaml       the rules
-examples/        bad and good example programs
+examples/
+  bad/           one or more problems per file
+  good/          fixed versions; RTGuard reports nothing
+  demo/          motor controller demo and its fixed version
 tests/           pytest suite
-docker/          QNX qcc build for the examples
+docker/          qcc build for the examples
 ```

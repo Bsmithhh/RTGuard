@@ -29,6 +29,8 @@ def find_critical(tu):
             args = list(node.get_arguments())
             attr = first_ref(args[1])
             func = first_ref(args[2])
+            if func is not None:
+                func = func.get_definition()
             if func is not None and func.is_definition() and func not in critical and attr in rt_attrs:
                 critical.append(func)
     return critical

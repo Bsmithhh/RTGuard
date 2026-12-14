@@ -48,3 +48,17 @@ def test_works_from_another_directory(tmp_path):
     result = run(str(ROOT / "examples/bad/msgsend.c"), cwd=tmp_path)
     assert result.returncode == 1
     assert "[QNX-1]" in result.stdout
+
+
+def test_note_shows_call_chain_for_helpers():
+    result = run("examples/bad/helpers.c")
+    assert result.returncode == 1
+    lines = result.stdout.splitlines()
+    printf_warning = lines.index(next(line for line in lines if "[RT-2]" in line))
+    assert lines[printf_warning + 1] == (
+        "  note: called from control_loop -> wait_a_bit -> log_status")
+
+
+def test_no_note_for_calls_in_the_critical_function_itself():
+    result = run("examples/bad/msgsend.c")
+    assert "note:" not in result.stdout
