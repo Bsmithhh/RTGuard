@@ -26,6 +26,7 @@ if ! command -v qcc >/dev/null 2>&1 && [ "$(uname -s)" != Linux ]; then
     # (Docker Desktop reports host sources with a /host_mnt prefix).
     inner=""
     while IFS='|' read -r src dst; do
+        [ -n "$src" ] || continue
         src="${src#/host_mnt}"
         case "$REPO/" in
             "$src"/*) inner="$dst${REPO#"$src"}"; break ;;
