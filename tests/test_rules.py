@@ -85,3 +85,18 @@ def test_handoff_expected_results(name):
 @pytest.mark.parametrize("path", sorted(EXAMPLES.glob("good/*.c")), ids=lambda p: p.name)
 def test_good_examples_clean(path):
     assert check_file(str(path)) == []
+
+
+# --- demo program -----------------------------------------------------------
+
+def test_demo_finds_every_bug():
+    # RT-2 at line 32 is inside log_status(), a helper called by control_loop.
+    # The logger thread's printf/sleep (lines 38-39) is not flagged: not critical.
+    assert found("demo/motor_controller.c") == {
+        ("RT-2", 32), ("QNX-7", 50), ("RT-3", 55), ("QNX-6", 61),
+        ("QNX-1", 62), ("RT-4", 68), ("QNX-8", 79),
+    }
+
+
+def test_demo_fixed_is_clean():
+    assert check_file(str(EXAMPLES / "demo/motor_controller_fixed.c")) == []
