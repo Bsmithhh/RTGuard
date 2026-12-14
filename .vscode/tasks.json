@@ -1,0 +1,82 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "rtguard: check current file",
+            "detail": "python -m rtguard on the open file; results go to the Problems panel",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+            },
+            "args": ["-m", "rtguard", "${file}"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "clear": true
+            },
+            "problemMatcher": [
+                {
+                    "owner": "rtguard",
+                    "source": "rtguard",
+                    "fileLocation": ["autoDetect", "${workspaceFolder}"],
+                    "pattern": [
+                        {
+                            "regexp": "^(.+?):(\\d+):(\\d+): (warning): \\[([A-Z]+-\\d+)\\] (.*)$",
+                            "file": 1,
+                            "line": 2,
+                            "column": 3,
+                            "severity": 4,
+                            "code": 5,
+                            "message": 6
+                        },
+                        {
+                            "regexp": "^  (note: .*)$",
+                            "message": 1
+                        },
+                        {
+                            "regexp": "^  (fix: .*)$",
+                            "message": 1
+                        }
+                    ]
+                },
+                {
+                    "owner": "rtguard",
+                    "source": "rtguard",
+                    "fileLocation": ["autoDetect", "${workspaceFolder}"],
+                    "pattern": [
+                        {
+                            "regexp": "^(.+?):(\\d+):(\\d+): (warning): \\[([A-Z]+-\\d+)\\] (.*)$",
+                            "file": 1,
+                            "line": 2,
+                            "column": 3,
+                            "severity": 4,
+                            "code": 5,
+                            "message": 6
+                        },
+                        {
+                            "regexp": "^  (fix: .*)$",
+                            "message": 1
+                        }
+                    ]
+                },
+                {
+                    "owner": "rtguard",
+                    "source": "rtguard (clang)",
+                    "fileLocation": ["autoDetect", "${workspaceFolder}"],
+                    "pattern": {
+                        "regexp": "^clang: (.+?):(\\d+):(\\d+): (?:fatal )?(error|warning): (.*)$",
+                        "file": 1,
+                        "line": 2,
+                        "column": 3,
+                        "severity": 4,
+                        "message": 5
+                    }
+                }
+            ]
+        }
+    ]
+}
