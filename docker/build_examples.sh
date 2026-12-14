@@ -6,14 +6,19 @@
 # If qcc is not on PATH, the script re-runs itself inside the qnx-build
 # container (found via its mounts, so the repo must be under a mounted dir,
 # e.g. $HOME in the QNX docker setup, along with ~/qnx800 and ~/.qnx).
-set -u
+set -uo pipefail
+shopt -s nullglob
 
 CONTAINER="${RTGUARD_CONTAINER:-qnx-build}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 # qcc only runs on Linux x86_64, so on any other host go through Docker.
 if ! command -v qcc >/dev/null 2>&1 && [ "$(uname -s)" != Linux ]; then
-    if ! docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
+    if ! command -v docker >/dev/null 2>&1; then
+        echo "qcc is not on PATH and Docker is not installed" >&2
+        exit 2
+    fi
+    if ! docker ps --format '{{.Names}}' | grep -x "$CONTAINER" >/dev/null; then
         echo "container '$CONTAINER' is not running; start it with: docker start $CONTAINER" >&2
         exit 2
     fi
@@ -34,6 +39,10 @@ if ! command -v qcc >/dev/null 2>&1 && [ "$(uname -s)" != Linux ]; then
 fi
 
 if ! command -v qcc >/dev/null 2>&1; then
+    if [ ! -f "$HOME/qnx800/qnxsdp-env.sh" ]; then
+        echo "qcc is not on PATH and $HOME/qnx800/qnxsdp-env.sh is missing" >&2
+        exit 2
+    fi
     # shellcheck disable=SC1091
     source "$HOME/qnx800/qnxsdp-env.sh" >/dev/null
 fi
