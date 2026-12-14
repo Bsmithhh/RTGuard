@@ -1,0 +1,19 @@
+{
+    "configurations": [
+        {
+            "name": "QNX 8.0 aarch64",
+            "includePath": [
+                "${userHome}/qnx800/target/qnx/usr/include"
+            ],
+            "defines": [
+                "__QNXNTO__",
+                "__aarch64__",
+                "__LITTLEENDIAN__"
+            ],
+            "compilerPath": "",
+            "cStandard": "gnu11",
+            "intelliSenseMode": "linux-gcc-arm64"
+        }
+    ],
+    "version": 4
+}
