@@ -2,3 +2,6 @@
 __pycache__/
 *.pyc
 .DS_Store
+CLAUDE.md
+docs/devpost.md
+docs/demo_script.md
