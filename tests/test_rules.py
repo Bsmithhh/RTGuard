@@ -1,0 +1,87 @@
+"""One test per rule, plus the expected results for every example."""
+from pathlib import Path
+
+import pytest
+
+from rtguard.check import check_file
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+def found(name):
+    """Return the set of (rule id, line) pairs RTGuard reports for an example."""
+    return {(rule["id"], call.location.line)
+            for call, rule in check_file(str(EXAMPLES / name))}
+
+
+# --- one test per rule ---------------------------------------------------
+
+def test_qnx1_msgsend_without_timeout():
+    assert found("bad/msgsend.c") == {("QNX-1", 8)}
+
+
+def test_qnx1_skipped_when_protected_by_timertimeout():
+    # Line 11 has TimerTimeout() right before MsgSend(); line 20 doesn't.
+    assert ("QNX-1", 11) not in found("bad/timeout.c")
+    assert ("QNX-1", 20) in found("bad/timeout.c")
+
+
+def test_qnx2_msgreceive_without_timeout():
+    assert found("bad/msgreceive.c") == {("QNX-2", 9)}
+
+
+def test_qnx3_interruptwait_without_timeout():
+    assert found("bad/interruptwait.c") == {("QNX-3", 7)}
+
+
+def test_qnx6_call_between_timertimeout_and_blocking_call():
+    assert ("QNX-6", 19) in found("bad/timeout.c")
+
+
+def test_qnx7_setup_inside_loop():
+    assert found("bad/setup_in_nested_loop.c") == {("QNX-7", 8), ("QNX-7", 9)}
+
+
+def test_qnx8_policy_ignored_without_explicit_sched():
+    assert ("QNX-8", 20) in found("bad/pthread_fifo.c")
+
+
+def test_rt1_heap_allocation():
+    assert found("bad/malloc.c") == {("RT-1", 7), ("RT-1", 9)}
+
+
+def test_rt2_stdio():
+    assert ("RT-2", 6) in found("bad/pthread_fifo.c")
+
+
+def test_rt3_mutex_lock():
+    assert found("bad/mutex.c") == {("RT-3", 9)}
+
+
+def test_rt4_sleep():
+    assert ("RT-4", 7) in found("bad/pthread_mixed.c")
+
+
+def test_rt5_cond_wait():
+    assert found("bad/condwait.c") == {("RT-5", 10)}
+
+
+# --- expected results from the handoff ------------------------------------
+
+HANDOFF = {
+    "bad/timeout.c": {("QNX-6", 19), ("RT-2", 19), ("QNX-1", 20)},
+    "bad/pthread_fifo.c": {("QNX-8", 20), ("RT-2", 6)},
+    "bad/pthread_mixed.c": {("QNX-8", 15), ("RT-4", 7), ("RT-2", 8)},
+    "bad/setup_in_loop.c": {("QNX-7", 7), ("QNX-1", 17)},
+    "bad/setup_in_nested_loop.c": {("QNX-7", 8), ("QNX-7", 9)},
+}
+
+
+@pytest.mark.parametrize("name", sorted(HANDOFF))
+def test_handoff_expected_results(name):
+    assert found(name) == HANDOFF[name]
+
+
+@pytest.mark.parametrize("path", sorted(EXAMPLES.glob("good/*.c")), ids=lambda p: p.name)
+def test_good_examples_clean(path):
+    assert check_file(str(path)) == []
