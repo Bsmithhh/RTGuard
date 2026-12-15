@@ -1,78 +1,190 @@
-# Each rule must link to its QNX 8.0 documentation page.
-# match() flags a call when its name is in `functions`.
+# RTGuard rules. Each rule links to the QNX 8.0 documentation it is based on.
+#
+# A rule flags a call when the called function's name is in `functions` and
+# that function is a C function declared in the QNX headers. A function with
+# the same name that your own code defines or declares (a helper called
+# delay(), a C++ method called free()) is not flagged.
+#
+# CPP rules match C++ standard-library operations by the declaration a call
+# resolves to, written as a qualified name in `cxx_functions`
+# (std::mutex::lock; a constructor is std::lock_guard::lock_guard). A user
+# class's lock() or a std::ostringstream is never matched.
+#
+# Optional keys:
+#   expressions:   C++ expressions the rule flags: new, delete
+#   timer_timeout: true if TimerTimeout() immediately before the call bounds
+#                  it; such calls are not flagged when they are protected
+#   timeout_flags: with timer_timeout, the _NTO_TIMEOUT_* flags TimerTimeout()
+#                  must set to cover every state the call can block in
+#   cxx_functions: qualified names of C++ standard-library functions
+#   skip_overloads_with: a matching overload is not flagged if one of its
+#                  parameter types contains one of these (timed and
+#                  non-blocking overloads); constructors with no
+#                  parameters are never flagged
+#   check: loop    flag the call only when it is inside a loop
+#   check: stream  output to std::cout and the other standard streams (cxx.py)
+#   check: custom  the rule is checked in code, not by name (see the comment)
+#
+# This file is the only list of these API names: callgraph.py and check.py
+# read them from here.
 
-- id: QNX-1
-  functions: [MsgSend, MsgSend_r, MsgSendv, MsgSendv_r]
-  message: blocks until the server replies
-  fix: bound the wait with TimerTimeout() before the call
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgsend.html
+rules:
+  - id: QNX-1
+    functions: [MsgSend, MsgSend_r, MsgSendnc, MsgSendnc_r,
+                MsgSendv, MsgSendv_r, MsgSendvnc, MsgSendvnc_r,
+                MsgSendsv, MsgSendsv_r, MsgSendsvnc, MsgSendsvnc_r,
+                MsgSendvs, MsgSendvs_r, MsgSendvsnc, MsgSendvsnc_r]
+    timer_timeout: true
+    timeout_flags: [_NTO_TIMEOUT_SEND, _NTO_TIMEOUT_REPLY]
+    message: blocks until the server replies
+    fix: call TimerTimeout() with _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY immediately before the call
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgsend.html
 
-- id: QNX-2
-  functions: [MsgReceive, MsgReceive_r, MsgReceivev, MsgReceivev_r]
-  message: blocks until a message arrives
-  fix: bound the wait with TimerTimeout() before the call
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreceive.html
+  - id: QNX-2
+    functions: [MsgReceive, MsgReceive_r, MsgReceivev, MsgReceivev_r,
+                MsgReceivePulse, MsgReceivePulse_r]
+    timer_timeout: true
+    timeout_flags: [_NTO_TIMEOUT_RECEIVE]
+    message: blocks until a message arrives
+    fix: call TimerTimeout() with _NTO_TIMEOUT_RECEIVE immediately before the call
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreceive.html
 
-- id: QNX-3
-  functions: [InterruptWait, InterruptWait_r]
-  message: blocks until an interrupt occurs
-  fix: bound the wait with TimerTimeout() before the call (not possible with _NTO_INTR_WAIT_FLAGS_FAST)
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/interruptwait.html
+  - id: QNX-3
+    functions: [InterruptWait, InterruptWait_r]
+    timer_timeout: true
+    timeout_flags: [_NTO_TIMEOUT_INTR]
+    message: blocks until an interrupt occurs
+    fix: call TimerTimeout() with _NTO_TIMEOUT_INTR immediately before the call (not possible with _NTO_INTR_WAIT_FLAGS_FAST)
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/interruptwait.html
 
-- id: RT-1
-  functions: [malloc, calloc, realloc, free]
-  message: allocates or frees heap memory, which takes unbounded time
-  fix: allocate up front at init and reuse buffers or a fixed-size pool
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/malloc.html
-  # TODO: C++ `new` is a CXX_NEW_EXPR, not a named call, and
-  # vector::push_back without reserve() needs more than a name match.
+  - id: RT-1
+    functions: [malloc, calloc, realloc, free]
+    expressions: [new, delete]
+    message: allocates or frees heap memory, which takes unbounded time
+    fix: allocate up front at init and reuse buffers or a fixed-size pool
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/malloc.html
+    # Placement new (new (buf) T) does not allocate and is not flagged.
+    # A class-specific operator new is still flagged as `new`.
 
-- id: RT-2
-  functions: [printf, fprintf, puts, fputs, fopen, fwrite, fread, fflush, fclose]
-  message: does stdio/file I/O, which can block on the resource manager
-  fix: log with slog2f() or write to a buffer and flush it from a non-critical thread
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/slog2f.html
-  # TODO: std::cout is operator<<, not a named call.
+  - id: RT-2
+    functions: [printf, fprintf, puts, fputs, fopen, fwrite, fread, fflush, fclose]
+    message: does stdio/file I/O, which can block on the resource manager
+    fix: log with slog2f() or write to a buffer and flush it from a non-critical thread
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/slog2f.html
+    # TODO: std::cout is operator<<, not a named call.
 
-- id: RT-3
-  functions: [pthread_mutex_lock, SyncMutexLock, SyncMutexLock_r]
-  message: blocks until the mutex owner unlocks it
-  fix: keep the critical section short, or use pthread_mutex_trylock() with a fallback (QNX advises against mutex timeouts)
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/syncmutexlock.html
+  - id: RT-3
+    functions: [pthread_mutex_lock, SyncMutexLock, SyncMutexLock_r,
+                pthread_rwlock_rdlock, pthread_rwlock_wrlock]
+    message: blocks until the lock's current holder releases it
+    fix: keep the critical section short, or use the trylock variant with a fallback (QNX advises against mutex timeouts)
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/syncmutexlock.html
 
-- id: RT-4
-  functions: [sleep, usleep, delay, nanosleep]
-  message: suspends the thread, possibly longer than requested
-  fix: wait on a periodic timer (timer_create() with a pulse) instead of sleeping
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/d/delay.html
+  - id: RT-4
+    functions: [sleep, usleep, delay, nanosleep]
+    message: suspends the thread, possibly longer than requested
+    fix: wait for a periodic timer pulse (timer_create(), then MsgReceivePulse() bounded by TimerTimeout()) instead of sleeping
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/d/delay.html
 
-- id: RT-5
-  functions: [pthread_cond_wait, sem_wait]
-  message: blocks until signaled, with no time limit
-  fix: use pthread_cond_timedwait() or sem_timedwait()
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_cond_wait.html
+  - id: RT-5
+    functions: [pthread_cond_wait, sem_wait]
+    message: blocks until signaled, with no time limit
+    fix: use pthread_cond_timedwait() or sem_timedwait()
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_cond_wait.html
 
-- id: QNX-8
-  functions: [] #checked by find_ignored_policies in threads.py
-  message: has no effect, because the thread inherits its creator's scheduling policy by default
-  fix: call pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED) before pthread_create()
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_attr_setschedpolicy.html
+  - id: RT-6
+    functions: [pthread_join, ThreadJoin, ThreadJoin_r]
+    message: blocks until the other thread exits, with no time limit
+    fix: join from a non-critical thread, or use pthread_timedjoin_monotonic()
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_join.html
 
-- id: QNX-7
-  functions: []  # checked by find_setup_in_loops in callgraph.py
-  message: sets up a connection on every loop iteration, adding avoidable work to each cycle
-  fix: call it once before the loop and reuse the result
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/name_open.html
+  - id: RT-7
+    functions: [mq_receive, mq_send, select, pselect, poll, ppoll]
+    message: waits on a message queue or file descriptors, which can block for as long as another process takes
+    fix: move the wait to a non-critical thread, or use a bounded variant (mq_timedreceive(), poll() with a short timeout)
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/mq_receive.html
+    # select()/poll() are flagged even with a timeout: on QNX they also
+    # send a message to the resource manager behind each descriptor.
 
-- id: QNX-6
-  functions: []  # checked by find_disarmed_timeouts in callgraph.py
-  message: runs between TimerTimeout() and the blocking call, so it uses up the timeout and the blocking call has none
-  fix: call TimerTimeout() immediately before the blocking call
-  doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timertimeout.html
+  # libc++ on QNX builds std::mutex, std::condition_variable and std::thread
+  # on the POSIX thread calls (c++/v1/__threading_support), so the CPP rules
+  # link to the QNX page for the POSIX call each operation corresponds to.
 
-# The rules below need more than a name match. They stay commented out
-# until there's code to check them; with match() as it is, uncommenting
-# them would flag every call by name.
+  - id: CPP-1
+    functions: []
+    cxx_functions: [std::mutex::lock, std::recursive_mutex::lock,
+                    std::timed_mutex::lock, std::recursive_timed_mutex::lock,
+                    std::shared_mutex::lock, std::shared_mutex::lock_shared,
+                    std::shared_timed_mutex::lock, std::shared_timed_mutex::lock_shared,
+                    std::unique_lock::lock, std::shared_lock::lock, std::lock,
+                    std::lock_guard::lock_guard, std::unique_lock::unique_lock,
+                    std::shared_lock::shared_lock, std::scoped_lock::scoped_lock]
+    # Not flagged: try_lock(), try_lock_for(), try_lock_until(), and lock
+    # constructors given std::defer_lock, std::try_to_lock, std::adopt_lock,
+    # a timeout, or another lock to move from.
+    skip_overloads_with: [defer_lock_t, try_to_lock_t, adopt_lock_t,
+                          "chrono::duration", "chrono::time_point", "&&"]
+    # A lock wrapper or std::lock() is flagged only if one of the mutexes it
+    # locks is a standard mutex (or derives from one); with a mutex class of
+    # your own it gets a note instead (cxx.py: locked_types).
+    message: waits, with no time limit, if another thread holds the lock, so the critical thread's latency depends on how long that thread keeps it
+    fix: keep critical sections short; or use try_lock() or std::try_to_lock with a fallback, or try_lock_for() on a std::timed_mutex
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_mutex_lock.html
+
+  - id: CPP-2
+    functions: []
+    cxx_functions: [std::this_thread::sleep_for, std::this_thread::sleep_until]
+    message: suspends the thread for at least the requested time, and it can resume later than requested
+    fix: wait for a periodic timer pulse (timer_create(), then MsgReceivePulse() bounded by TimerTimeout()) instead of sleeping
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/nanosleep.html
+
+  - id: CPP-3
+    functions: []
+    cxx_functions: [std::thread::join, std::jthread::join]
+    message: waits, with no time limit, until the other thread finishes
+    fix: join from a non-critical thread; std::thread has no timed join
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_join.html
+
+  - id: CPP-4
+    functions: []
+    cxx_functions: [std::condition_variable::wait, std::condition_variable_any::wait]
+    # wait_for() and wait_until() take a timeout and are not flagged.
+    message: waits, with no time limit, until another thread notifies the condition variable
+    fix: use wait_for() or wait_until() with a deadline, and handle the timeout
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_cond_wait.html
+
+  - id: CPP-5
+    functions: []
+    check: stream  # cxx.py: output to std::cout, std::cerr, std::clog (and wide versions)
+    message: writes to standard output or standard error; formatting, the stream's locking and buffering, and the write to the console's resource manager can each delay the thread for an unbounded time
+    fix: log with slog2f() or write to a buffer and flush it from a non-critical thread
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/slog2f.html
+    # Output to a std::ostringstream or a stream class of your own is not
+    # flagged. Output to a std::ostream& or a file stream RTGuard cannot
+    # trace gets a note.
+
+  - id: QNX-8
+    functions: []
+    check: custom  # scan() in threads.py: SCHED_FIFO/SCHED_RR without PTHREAD_EXPLICIT_SCHED
+    message: has no effect, because the thread inherits its creator's scheduling policy by default
+    fix: call pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED) before pthread_create()
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_attr_setschedpolicy.html
+
+  - id: QNX-7
+    functions: [name_open, ConnectAttach, ConnectAttach_r, ChannelCreate, ChannelCreate_r]
+    check: loop
+    message: sets up a connection on every loop iteration, adding avoidable work to each cycle
+    fix: call it once before the loop and reuse the result
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/name_open.html
+
+  - id: QNX-6
+    functions: []
+    check: custom  # timeout_effects in callgraph.py: flags any call that uses up the timeout
+    message: runs between TimerTimeout() and the blocking call, so it uses up the timeout and the blocking call has none
+    fix: call TimerTimeout() immediately before the blocking call
+    doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timertimeout.html
+
+# The rules below need more than a name match and are not implemented yet.
 #
 # - id: QNX-4
 #   check: client arms TimerTimeout() before MsgSend*(), but the server's
@@ -86,5 +198,8 @@
 #   message: is a message to a resource manager underneath and can block
 #   doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.resmgr/topic/skeleton_ClientSide.html
 
-
-
+# C library functions that never make a kernel call. They may run between
+# TimerTimeout() and the blocking call without using up the timeout (QNX-6).
+no_kernel_calls: [memchr, memcmp, memcpy, memmove, memset,
+                  strcat, strchr, strcmp, strcpy, strlen, strncat, strncmp,
+                  strncpy, strnlen, strrchr, strstr, abs, labs]

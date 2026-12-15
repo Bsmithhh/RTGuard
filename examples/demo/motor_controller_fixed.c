@@ -9,6 +9,7 @@
  *   QNX-1  ...so MsgSend() is bounded to 500 us
  *   RT-2   no printf in the control loop; the logger thread prints instead
  *   RT-4   wait for a 1 ms periodic timer pulse instead of delay()
+ *   QNX-2  ...with a TimerTimeout() watchdog, so a stopped timer can't stall it
  */
 #include <pthread.h>
 #include <sched.h>
@@ -41,6 +42,7 @@ static void *logger(void *arg) {
 
 static void *control_loop(void *arg) {
     uint64_t timeout = 500 * 1000;  // 500 us
+    uint64_t tick_timeout = 2 * 1000 * 1000;  // 2 ms: two missed ticks
     struct motor_cmd cmd = { CMD_SET_SPEED, 0 };
     struct motor_reply reply;
     struct _pulse pulse;
@@ -61,7 +63,9 @@ static void *control_loop(void *arg) {
     timer_settime(timer, 0, &period, NULL);
 
     for (;;) {
-        MsgReceivePulse(chid, &pulse, sizeof pulse, NULL);  // next tick
+        // Next tick. The watchdog bounds the wait if the timer ever stops.
+        TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &tick_timeout, NULL);
+        MsgReceivePulse(chid, &pulse, sizeof pulse, NULL);
 
         if (pthread_mutex_trylock(&state_lock) == 0) {
             cmd.speed = setpoint;

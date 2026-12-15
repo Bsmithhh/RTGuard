@@ -137,3 +137,20 @@ def test_helper_declared_before_definition_is_followed():
     # log_status is called from control_loop before it is defined.
     assert chains("bad/prototypes.c")[("RT-2", 29)] == [
         "control_loop", "log_status"]
+
+
+# --- C++ example (CPP-1 to CPP-5) ------------------------------------------
+
+def test_cpp_example_reports_each_standard_library_wait():
+    assert found("cpp/sensor_hub.cpp") == {
+        ("CPP-1", 29), ("CPP-4", 30), ("CPP-5", 56), ("CPP-2", 57), ("CPP-3", 60)}
+
+
+def test_cpp_example_fixed_is_clean():
+    from rtguard.check import RULES_PATH, analyze
+    from rtguard.parse import parse
+    from rtguard.rules import load
+    tu = parse(str(EXAMPLES / "cpp/sensor_hub_fixed.cpp"))
+    assert [d for d in tu.diagnostics if d.severity >= d.Error] == []
+    result = analyze(tu, load(RULES_PATH))
+    assert result.findings == [] and result.notes == []
