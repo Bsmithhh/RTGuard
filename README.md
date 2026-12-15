@@ -80,6 +80,21 @@ sleeps, joins and `std::cout`, is in `examples/cpp/`:
 
 Run the tests with `.venv/bin/pytest -q` (see [Testing](#testing)).
 
+## QNX 8.0 environment
+
+| | |
+|---|---|
+| QNX version | QNX SDP 8.0 (the headers' `<sys/neutrino.h>` sets `_NTO_VERSION` to 800) |
+| Where RTGuard runs | On the development host. It is a host tool: no QNX target, hardware or QEMU image is needed to use it |
+| Code it analyses | C and C++ for QNX 8.0 on aarch64 (`aarch64le`), parsed as target `aarch64-unknown-nto-qnx8.0.0` against the SDP's `target/qnx/usr/include` and, for C++, its libc++ (`usr/include/c++/v1`); see `rtguard/parse.py:qnx_args` |
+| Analysis toolchain | Python 3.9+, libclang 18.1.1 (from `requirements.txt`), the SDP 8.0 headers |
+| Example build toolchain | SDP 8.0 `qcc -Vgcc_ntoaarch64le` for C and `q++` for C++ (see [Building the examples with qcc](#building-the-examples-with-qcc)) |
+| Tested on | macOS on Apple Silicon, Python 3.9.6 and 3.13.9 |
+
+No QNX target was used: RTGuard's output was verified by its test suite on
+the host. Whether the examples compile with `qcc` is checked by
+`docker/build_examples.sh`, whose result is not recorded in this repository.
+
 ## How it works
 
 1. **Parse** each file with libclang for the QNX aarch64 target, using the
@@ -438,12 +453,18 @@ that is mounted into the container, such as your home directory. The script
 exits 0 if every file compiles, 1 if any fails, and 2 if Docker, the
 container or the SDP is missing. The regression inputs in `tests/` are
 analysis inputs and are not part of this build. The script does not build
-the C++ examples in `examples/cpp/` yet. This command should build one by
-hand inside the container, but it has not been run:
+the C++ examples in `examples/cpp/` yet. These commands should build them
+by hand inside the container, but they have not been run:
 
 ```sh
-q++ -Vgcc_ntoaarch64le_cxx -std=c++17 -Wall -c -o /tmp/sensor_hub.o examples/cpp/sensor_hub.cpp
+q++ -Vgcc_ntoaarch64le -std=gnu++17 -Wall -c -o /tmp/sensor_hub.o examples/cpp/sensor_hub.cpp
+q++ -Vgcc_ntoaarch64le -std=gnu++17 -Wall -c -o /tmp/sensor_hub_fixed.o examples/cpp/sensor_hub_fixed.cpp
 ```
+
+Use `-std=gnu++17`, not `-std=c++17`: strict ISO mode hides the POSIX parts
+of QNX's headers (`CLOCK_MONOTONIC`, `timer_settime()`), which
+`sensor_hub_fixed.cpp` uses. Parsing that file with libclang and the QNX
+8.0 headers under `-std=c++17` gives 4 errors; under `-std=gnu++17` it gives none.
 
 ## Project layout
 

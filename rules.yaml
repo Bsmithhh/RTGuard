@@ -71,7 +71,7 @@ rules:
     message: does stdio/file I/O, which can block on the resource manager
     fix: log with slog2f() or write to a buffer and flush it from a non-critical thread
     doc: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/slog2f.html
-    # TODO: std::cout is operator<<, not a named call.
+    # std::cout and the other standard streams are covered by CPP-5.
 
   - id: RT-3
     functions: [pthread_mutex_lock, SyncMutexLock, SyncMutexLock_r,
